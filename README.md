@@ -1,12 +1,6 @@
 # Taguya · 标签屋
 
-![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6?logo=windows11&logoColor=white)
-![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
-![Local](https://img.shields.io/badge/data%20stays%20on%20your%20PC-2EA44F)
-![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
-
-> 给 Stable Diffusion / LoRA 训练集批量**打标、翻译、写描述、画检测框**的 Windows 本地小工具。
-> 双击启动，在浏览器里操作。图片、模型和生成的标签全部留在你自己的电脑上，不上传、不注册。
+给 Stable Diffusion / LoRA 训练集批量**打标、翻译、写描述、画检测框**的 Windows 本地小工具。双击启动，在浏览器里操作。图片、模型和生成的标签全部留在你自己的电脑上，不上传、不注册。
 
 ![主界面](image/screenshot-main.webp)
 
@@ -43,18 +37,15 @@ LLM 功能使用 Vulkan 运行，不挑显卡品牌，NVIDIA / AMD / Intel 均�
 
 程序会在自己的文件夹里生成运行环境、模型和配置，所以请放在普通目录（不要放 `C:\Program Files` 这类需要管理员权限的位置），并且以后不要移动。
 
-> Releases 里的另一个包 `taguya-update-<版本号>.zip` 只含程序代码、不含 LLM 引擎，是给老用户升级用的。第一次使用请下 full 包。
+Releases 里的另一个包 `taguya-update-<版本号>.zip` 只含程序代码、不含 LLM 引擎，是给老用户升级用的。第一次使用请下 full 包。
 
-<details>
-<summary>不用压缩包，想用 git 获取源码？</summary>
+**用 git 获取源码：**
 
 ```bat
 git clone https://github.com/WLDFC/taguya.git
 ```
 
-源码同样不含 LLM 引擎（<code>bin\llama\</code>），需要 LLM 功能时按下文「LLM 视觉描述」一节自行放入。
-
-</details>
+源码同样不含 LLM 引擎（`bin\llama\`），需要 LLM 功能时按下文「LLM 视觉描述」一节自行放入。
 
 ### 第 2 步：双击 install.bat（只需一次）
 
@@ -70,14 +61,11 @@ git clone https://github.com/WLDFC/taguya.git
 - 电脑上已经有别的 Python 版本没关系，可以共存。工具用的是自己独立的环境，不会改动你已有的 Python。
 - Python 自动安装失败：按窗口里的提示手动安装，见下方。
 
-<details>
-<summary>手动安装 Python 3.11（自动安装失败时）</summary>
+**手动安装 Python 3.11（自动安装失败时）：**
 
 1. 打开 [Python 3.11.9 下载页](https://www.python.org/downloads/release/python-3119/)，拉到页面底部，下载 **Windows installer (64-bit)**。
 2. 安装的第一步务必勾选 **Add python.exe to PATH**。
 3. 重新双击 `install.bat`，它会检测到刚装好的 Python 并继续。
-
-</details>
 
 ### 第 3 步：下载打标模型（只需一次）
 
@@ -89,8 +77,7 @@ venv\Scripts\python.exe scripts\download_model.py
 
 默认下载 `wd-eva02-large-tagger-v3`（约 1.26 GB，效果最好）。官方源连不上时会自动切换到国内镜像 hf-mirror.com。
 
-<details>
-<summary>可选的其他模型 / 不想用命令行？</summary>
+**可选的其他模型 / 不想用命令行？**
 
 | 模型名 | 说明 |
 |---|---|
@@ -102,11 +89,9 @@ venv\Scripts\python.exe scripts\download_model.py
 
 也可以手动下载：在浏览器打开模型页面（[官方](https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3) / [国内镜像](https://hf-mirror.com/SmilingWolf/wd-eva02-large-tagger-v3)），下载 `model.onnx` 和 `selected_tags.csv` 两个文件，放进 `models\wd-eva02-large-tagger-v3\` 文件夹。
 
-</details>
-
 ### 第 4 步：启动
 
-双击 **`启动.bat`**，浏览器会自动打开 <http://127.0.0.1:8765>。保持那个黑色窗口开着，关闭它就是退出工具。
+双击 **`启动.bat`**，浏览器会自动打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。保持那个黑色窗口开着，关闭它就是退出工具。
 
 ## 三分钟上手：给整个文件夹自动打标
 
@@ -118,7 +103,7 @@ venv\Scripts\python.exe scripts\download_model.py
 
 打开图片文件夹看看：每张图旁边多了一个同名的 `.txt`，里面是逗号分隔的英文标签，可以直接用于 kohya-ss 等常见训练工具。
 
-> 熟悉以后可以直接点 **「⚡ 一键打标全部」**：只处理还没打标的图片，跳过审阅直接写入。
+熟悉以后可以直接点 **「⚡ 一键打标全部」**：只处理还没打标的图片，跳过审阅直接写入。
 
 **界面布局**：顶栏是文件夹路径、筛选条件和页签；左边是缩略图列表；中间是大图；右边是当前页签的操作面板。批量操作的处理范围，统一在「编辑」页签「批量标签编辑」标题右侧的下拉框里选择。
 
@@ -139,7 +124,7 @@ venv\Scripts\python.exe scripts\download_model.py
 - **预览结果只保留在本次运行中**：重启工具或刷新页面后需要重新预览。预览之后如果某张图或它的原标签被改动过，这张图会被跳过并提示重新预览。
 - **用自己的打标模型**：把 `model.onnx` 和 `selected_tags.csv` 放进 `models\<模型名>\` 即可，支持 WD14 系列和 cl_tagger 这类 ONNX 模型，输入格式会自动识别。
 
-> ⚠️ 批量打标写入**没有备份、无法撤销**。第一次使用建议先拿一个小文件夹试，或者使用「批量预览」。
+**注意：批量打标写入没有备份、无法撤销。**第一次使用建议先拿一个小文件夹试，或者使用「批量预览」。
 
 ## 编辑：改标签与批量修改
 
@@ -162,7 +147,7 @@ venv\Scripts\python.exe scripts\download_model.py
 - **标签统计**：列出文件夹里出现过的所有标签及次数。点一个标签，左边显示包含它的图片；点 × 从所有图片里删掉这个标签（这个操作可以用「撤销上次」恢复）。
 - **GGUF 翻译**：「标签编辑」标题右侧的按钮，用本地大模型把当前图的标签翻成中文，显示在标签方块下方。只显示，不改文件。
 
-> ⚠️ 批量编辑**直接写入文件、不备份、无法撤销**（「撤销上次」只对「标签统计」里的 × 删除有效）。范围较大时请先备份文件夹。
+**注意：批量编辑直接写入文件、不备份、无法撤销**（「撤销上次」只对「标签统计」里的 × 删除有效）。范围较大时请先备份文件夹。
 
 ![标签统计](image/screenshot-tag-stats.webp)
 
@@ -266,7 +251,7 @@ venv\Scripts\python.exe scripts\download_model.py
 2. 在「检测模型」里选它，点「检测当前图」看效果；「批量检测」会先预览，确认后再写入。
 3. 检测出来的框可以继续手动修正。
 
-> 注意：官方的 `yolov8m.pt` 只认识人、车、猫狗等 80 类真实世界物体，对动漫角色和身体部位效果很差。要检测二次元内容，需要自己训练或使用别人训练好的动漫检测模型（同样放进 `models\yolo\`）。所以更常见的用法是：**手动标注一批 → 导出 → 训练自己的检测模型**。
+注意：官方的 `yolov8m.pt` 只认识人、车、猫狗等 80 类真实世界物体，对动漫角色和身体部位效果很差。要检测二次元内容，需要自己训练或使用别人训练好的动漫检测模型（同样放进 `models\yolo\`）。所以更常见的用法是：**手动标注一批 → 导出 → 训练自己的检测模型**。
 
 ### 导出 YOLO 数据集
 
@@ -293,7 +278,7 @@ LLM 画的粗框默认不导出（避免影响训练精度），需要时勾选�
 - **「检查重复与损坏」**（「编辑」页签底部）：找出重复、高度相似的图片和已经损坏打不开的图片。相似程度分严格 / 标准 / 宽松三档。每一组重复图里选一张「保留」，或者点「跳过本组」不动它，最后点「删除所选」。
 - **「一键删除打标文件」**：删除当前文件夹里所有图片的同名 `.txt` 和 `.caption`（包括空文件），适合打标结果不满意、想推倒重来时用。
 
-> ⚠️ 这两项是**永久删除，不进回收站**，并且会连同图片同名的 `.txt` / `.caption` / `.bbox.json` 一起删。操作前请确认已经备份。
+**注意：这两项是永久删除，不进回收站**，并且会连同图片同名的 `.txt` / `.caption` / `.bbox.json` 一起删。操作前请确认已经备份。
 
 ## 文件放在哪里
 
@@ -354,7 +339,7 @@ LLM 画的粗框默认不导出（避免影响训练精度），需要时勾选�
 不会。程序只在本机运行，图片不出电脑。唯一会联网的情况是你主动选择了微软或谷歌翻译引擎，这时被翻译的标签文字会发送给对应的服务器。
 
 **浏览器页面不小心关了？**
-黑色窗口还开着的话，重新访问 <http://127.0.0.1:8765> 即可。
+黑色窗口还开着的话，重新访问 [http://127.0.0.1:8765](http://127.0.0.1:8765) 即可。
 
 **双击「启动.bat」后黑窗口报错、浏览器打不开页面？**
 多半是 8765 端口被占用（比如工具已经开着一个）。关掉多余的窗口再试。
@@ -371,53 +356,8 @@ Python 自动安装没有成功（断网、下载被拦截等）。按窗口里�
 
 - [文件结构.md](文件结构.md)：每个文件是做什么的
 - [架构决策/](架构决策/README.md)：关键技术选型的来龙去脉（给想改代码的人）
+- [开发说明.md](开发说明.md)：目录结构、环境自检命令、CUDA 版本说明（给想改代码的人）
 - 遇到问题或想提建议，请提 [Issue](https://github.com/WLDFC/taguya/issues)
-
-<details>
-<summary>开发者信息：目录结构、验证命令、CUDA 说明</summary>
-
-**目录结构**
-
-```
-server/   FastAPI 后端
-web/      前端（Vue 3，本地引入，无需构建）
-scripts/  模型下载、环境安装与验收脚本
-models/   模型（不入库）
-data/     配置、缓存、备份（不入库）
-bin/      llama.cpp 运行时（不入 git，随 full 包分发）
-tools/release/  发版工具（仅开发者用，需要 Node.js 18+）
-架构决策/  ADR 记录
-LICENSE   开源许可证（AGPL-3.0）
-.gitattributes  禁止 git 转换 bat 的换行符（bat 必须保持 GBK + CRLF，见 ADR-008）
-```
-
-**开发进度**
-
-- [x] M0 骨架：bat 启动 + 图片库 + 标签编辑保存
-- [x] M1 ONNX 自动打标（WD14）+ 阈值 + 批量 + 缓存
-- [x] M2 画框：Canvas 手动绘制 + YOLO .pt 自动检测 + 导出 YOLO 数据集
-- [x] M3 批量编辑增强：正则替换、按标签筛选图片、批量增删、标签统计
-- [x] M4 翻译：离线词典 + 微软（Azure / 免费通道）+ 谷歌
-- [x] M5 GGUF 视觉描述（llama-server）+ HF caption（BLIP）+ 本地 LLM 翻译 + 模型管理页
-
-**环境自检**
-
-```bat
-venv\Scripts\python.exe -m pip check
-venv\Scripts\python.exe scripts\check_cuda.py --order wd-first
-venv\Scripts\python.exe scripts\check_cuda.py --order torch-first
-scripts\bootstrap_python.bat --check-download
-```
-
-最后一条只做自检：下载 Python 安装包并校验 SHA-256，不会安装任何东西。
-
-验收脚本（均在隔离环境运行，不改用户数据）：`scripts\check_review.py`（打标审阅）、`scripts\check_batch_edit.py`（批量编辑）、`scripts\check_gguf_progress.py`（GGUF 加载进度）、`scripts\check_tagger.py`（单图打标）。
-
-**为什么固定 CUDA 版本**
-
-环境固定为 `torch 2.14.1+cu130`、`torchvision 0.29.1+cu130`、`onnxruntime-gpu 1.32.0`，安装脚本只接受通过官方 SHA-256 校验的 Windows Python 3.11 wheel。PyTorch 的 wheel 自带 CUDA / cuDNN 运行库，**无需另装 CUDA Toolkit**；打标引擎（ONNX Runtime）复用同一份运行库，与 YOLO 共用。请勿手动删除 `venv` 里的 `torch\lib`。完整记录见 [ADR-013](架构决策/ADR-013-统一CUDA13与空间优化.md)。
-
-</details>
 
 ## 致谢
 
