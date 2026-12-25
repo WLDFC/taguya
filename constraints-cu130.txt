@@ -1,0 +1,4 @@
+# 必须使用官方 CUDA 13.0 构建。
+torch==2.14.1+cu130
+torchvision==0.29.1+cu130
+onnxruntime-gpu==1.32.0

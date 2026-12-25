@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Taguya · 标签屋</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 顶栏 -->
+  <header class="topbar">
+    <div class="brand" title="Taguya · 标签屋">Taguya</div>
+    <input class="folder-input" v-model.trim="folder" type="text"
+           placeholder="输入数据集文件夹完整路径，如 H:\datasets\anime" @keydown.enter="openFolder">
+    <button class="btn primary" @click="openFolder" :disabled="busy">打开</button>
+    <button class="btn iconbtn" @click="openInExplorer" :disabled="!folder"
+            title="在资源管理器中打开当前文件夹" aria-label="打开文件夹">📂</button>
+    <select class="select recent" v-if="recentFolders.length" @change="openRecent($event)" title="最近打开的文件夹">
+      <option value="">最近...</option>
+      <option v-for="f in recentFolders" :key="f" :value="f">{{ f }}</option>
+    </select>
+
+    <div class="seg">
+      <button :class="['segbtn', filter==='all' && 'on']" @click="filter='all'">全部 {{ counts.all }}</button>
+      <button :class="['segbtn', filter==='untagged' && 'on']" @click="filter='untagged'">未打标 {{ counts.untagged }}</button>
+      <button :class="['segbtn', filter==='tagged' && 'on']" @click="filter='tagged'">已打标 {{ counts.tagged }}</button>
+      <button :class="['segbtn', filter==='selected' && 'on']" @click="filter='selected'"
+              :disabled="!selectedCount" title="只显示选中的图片（Ctrl+点击缩略图多选）">选中 {{ selectedCount }}</button>
+    </div>
+
+    <input class="folder-input tagfilter" v-model.trim="tagFilterQuery" type="text"
+           :placeholder="tagFilterMode==='regex' ? '正则筛选标签，如 ^2girls?' : '按标签筛选图片，逗号分隔'"
+           title="对左侧列表进一步按标签内容过滤">
+    <select class="select" v-model="tagFilterMode" title="标签筛选方式">
+      <option value="any">含任一</option>
+      <option value="all">含全部</option>
+      <option value="none">不含</option>
+      <option value="regex">正则</option>
+    </select>
+    <button class="btn" @click="showSummaryModal" :disabled="!folder" title="统计全文件夹标签频次">标签统计</button>
+    <button class="btn" @click="openModels" title="查看与管理各引擎模型">模型管理</button>
+
+    <span class="toolbar-divider" aria-hidden="true"></span>
+    <nav class="mode-tabs" aria-label="右侧面板模块">
+      <button :class="['ptab', panelTab==='tags' && 'on']" @click="panelTab='tags'">编辑</button>
+      <button :class="['ptab', panelTab==='wd14' && 'on']" @click="panelTab='wd14'">Tagger 打标</button>
+      <button :class="['ptab', panelTab==='yolo' && 'on']" @click="panelTab='yolo'">YOLO 框</button>
+      <button :class="['ptab', panelTab==='tr' && 'on']" @click="panelTab='tr'">翻译</button>
+      <button :class="['ptab', panelTab==='desc' && 'on']" @click="panelTab='desc'">LLM</button>
+    </nav>
+    <span class="statusdot" v-if="provider"
+          :class="provider.startsWith('CUDA') ? 'ok' : 'warn'"
+          :title="provider.startsWith('CUDA')
+            ? `打标后端：${provider}（GPU）`
+            : `打标后端：${provider}（CPU，速度较慢）`"></span>
+  </header>
+
+  <!-- 主体 -->
+  <main class="layout">
+    <!-- 缩略图列表 -->
+    <section class="gallery" ref="gallery">
+      <div v-for="it in filteredImages" :key="it.path"
+           :class="['thumb', it.path===selectedPath && 'active', selSet.has(it.path) && 'selected']"
+           @click="thumbClick(it, $event)" :data-path="it.path">
+        <img loading="lazy" :src="thumbUrl(it)" alt="">
+        <span class="tagdot" v-if="it.has_tag" title="已打标"></span>
+        <span class="tagdot bboxdot" v-if="it.has_bbox" title="已有识别框"></span>
+        <span class="seldot" v-if="selSet.has(it.path)" title="已选中"></span>
+        <div class="thumbname">{{ it.name }}</div>
+      </div>
+      <div v-if="!filteredImages.length" class="empty">
+        {{ folder ? '没有符合筛选条件的图片' : '请先在上方输入数据集文件夹路径并打开' }}
+      </div>
+    </section>
+
+    <!-- 大图预览 / 画框 -->
+    <section class="viewer" @wheel.prevent="cvWheel">
+      <div v-if="selectedPath" class="imgwrap" :style="imgwrapStyle">
+        <img :src="imageUrl" ref="viewImg" @load="onImgLoad" alt="" draggable="false">
+        <canvas ref="bboxCanvas" class="bbox-canvas" :class="{active: bboxMode}"
+                @mousedown="cvMouseDown" @mousemove="cvMouseMove" @mouseup="cvMouseUp"
+                @mouseleave="cvMouseUp" @contextmenu.prevent="cvContext"></canvas>
+      </div>
+      <div v-else class="empty">点击左侧缩略图查看大图</div>
+      <div class="viewer-tip" v-if="bboxMode && selectedPath">
+        拖拽画框 · 点框选中/拖动 · 角点缩放 · 右键换类别 · Del 删除 · 方向键微调 · 滚轮缩放 · 中键平移
+      </div>
+    </section>
+
+    <!-- 右侧面板：按模型分模块 -->
+    <aside class="panel">
+
+      <!-- 模块：标签编辑 -->
+      <div v-show="panelTab==='tags'">
+      <!-- 标签编辑 -->
+      <div class="panel-title">
+        标签编辑
+        <span class="title-actions">
+          <select class="select split-select" v-model="tagFormat" @change="changeTagFormat"
+                  title="标注文件格式（按文件夹记忆）">
+            <option value="auto">自动识别</option>
+            <option value="txt">同名 TXT</option>
+            <option value="caption">.caption</option>
+          </select>
+          <select class="select split-select" v-model="tagSplit" @change="changeTagSplit"
+                  title="标签文件分割方式（按文件夹记忆）">
+            <option value="comma">逗号分割</option>
+            <option value="paragraph">整段不分割</option>
+          </select>
+          <button class="btn small" @click="translateTagsGGUF"
+                  :disabled="!tags.length || tagTranslating"
+                  title="调用已加载的 GGUF 模型翻译当前标签">
+            {{ tagTranslating ? '翻译中…' : 'GGUF 翻译' }}
+          </button>
+          <label class="chk"><input type="checkbox" v-model="autoSave"> 自动保存</label>
+        </span>
+      </div>
+      <div class="chips" v-if="tags.length">
+        <span class="chip" v-for="(t, i) in tags" :key="t + i" :title="zhMap[t] || t">
+          {{ t }}<em v-if="zhMap[t]" class="zh">{{ zhMap[t] }}</em><em v-if="scores[t] !== undefined" class="score">{{ scores[t].toFixed(2) }}</em>
+          <b class="x" @click="removeTag(i)" title="删除">×</b>
+        </span>
+      </div>
+      <div v-else class="empty small">（暂无标签）</div>
+
+      <div class="taginput-row">
+        <input class="tag-input" v-model="tagInput" type="text"
+               :placeholder="tagSplit === 'paragraph' ? '输入整段描述，回车添加' : '输入标签，回车或逗号添加'"
+               @keydown.enter.prevent="addFromInput"
+               @keydown="onTagInputKeydown">
+        <button class="btn" @click="addFromInput">添加</button>
+      </div>
+      <div class="row">
+        <button class="btn primary" @click="saveNow" :disabled="!dirty">保存 (Ctrl+S)</button>
+        <button class="btn" @click="copyTags" :disabled="!tags.length">复制</button>
+        <span class="dirty-mark" v-if="dirty">未保存 ●</span>
+      </div>
+
+      </div>
+
+      <!-- 模块：WD14 打标 -->
+      <div v-show="panelTab==='wd14'">
+      <!-- 自动打标 -->
+      <div class="panel-title">Tagger 打标 (ONNX)</div>
+      <div class="field">
+        <label>模型</label>
+        <select class="select" v-model="model">
+          <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>标注文件格式（按文件夹记忆）</label>
+        <select class="select" v-model="tagFormat" @change="changeTagFormat">
+          <option value="auto">自动识别（有 .caption 就用它）</option>
+          <option value="txt">同名 TXT</option>
+          <option value="caption">.caption</option>
+        </select>
+        <div class="dimtext" style="margin-top:4px">打标结果固定按逗号分隔写入；编辑面板的「分割方式」只影响读取与编辑显示</div>
+      </div>
+      <div class="field">
+        <label>通用阈值 <b>{{ genTh.toFixed(2) }}</b></label>
+        <input type="range" min="0.05" max="0.95" step="0.01" v-model.number="genTh">
+      </div>
+      <div class="field">
+        <label>角色阈值 <b>{{ charTh.toFixed(2) }}</b></label>
+        <input type="range" min="0.5" max="1.0" step="0.01" v-model.number="charTh">
+      </div>
+      <div class="field chkline">
+        <label class="chk"><input type="checkbox" v-model="excludeRating"> 排除评分标签</label>
+        <label class="chk"><input type="checkbox" v-model="replaceUnderscores"> 空格替代下划线</label>
+      </div>
+      <div class="field">
+        <label>触发词（逗号分隔，可填多个）</label>
+        <input class="tag-input full" v-model="triggerWords" type="text"
+               placeholder="如: my_style, masterpiece">
+        <div class="row" style="margin:6px 0 0">
+          <div class="seg">
+            <button :class="['segbtn', triggerPos==='front' && 'on']" @click="triggerPos='front'">置顶</button>
+            <button :class="['segbtn', triggerPos==='back' && 'on']" @click="triggerPos='back'">结尾</button>
+          </div>
+          <span class="dimtext">打标写入时自动加入，重复词自动跳过</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <button class="btn primary" @click="recognizeOne" :disabled="!selectedPath || recognizing">
+          {{ recognizing ? '识别中...' : (selectedPath ? '识别当前图' : '先选择左侧图片') }}
+        </button>
+        <button class="btn" @click="warmModel" :disabled="!model || recognizing">{{ recognizing ? '识别中...' : '预热模型' }}</button>
+      </div>
+      <button class="btn accent bigbtn" @click="oneClickTag"
+              :disabled="!model || oneClicking || !counts.all"
+              title="有未打标图片时只处理这些图片；全部已有标签时重新识别并追加到原文末尾（空一行）">
+        {{ oneClicking ? `⚡ 一键打标中 ${jobDone}/${jobTotal}...`
+           : counts.untagged ? `⚡ 一键打标全部（${counts.untagged} 张未打标 → ${tagStoreLabel}）`
+           : `⚡ 重新打标全部（${counts.all} 张已有标签 → 追加到末尾）` }}
+      </button>
+      <div class="dimtext" style="margin:4px 0 10px">已有标注的图片走「重新打标」时保留原内容，新标签另起一行追加（空一行）；需要覆盖或指定范围请用下方批量预览/应用</div>
+
+      </div>
+
+      <!-- 模块：批量标签编辑（归属标签页签）：搜索与替换 / 移除 / 常见标签 -->
+      <div v-show="panelTab==='tags'">
+      <div class="panel-title">
+        批量标签编辑
+        <select class="select" v-model="scope" title="批量操作范围">
+          <option value="filtered">当前筛选 ({{ filteredImages.length }})</option>
+          <option value="untagged">仅未打标 ({{ counts.untagged }})</option>
+          <option value="selected">选中图片 ({{ selectedCount }})</option>
+          <option value="all">全部图片 ({{ counts.all }})</option>
+        </select>
+      </div>
+      <div class="seg batch-subtabs">
+        <button :class="['segbtn', batchSubTab==='replace' && 'on']" @click="batchSubTab='replace'">搜索与替换</button>
+        <button :class="['segbtn', batchSubTab==='remove' && 'on']" @click="batchSubTab='remove'">移除标签</button>
+        <button :class="['segbtn', batchSubTab==='common' && 'on']" @click="batchSubTab='common'">常见标签</button>
+      </div>
+      <div class="row" style="margin:0 0 8px">
+        <button class="btn small" @click="selectAllFiltered" :disabled="!filteredImages.length">全选当前显示</button>
+        <button class="btn small" @click="clearSelection" :disabled="!selectedCount">清空选择 ({{ selectedCount }})</button>
+        <span class="dimtext">Ctrl+点击缩略图多选，Shift+点击范围选</span>
+      </div>
+
+      <div v-show="batchSubTab==='replace'">
+        <div class="field">
+          <label>搜索文本</label>
+          <textarea class="desc-text" rows="2" v-model="batchSearch" placeholder="要查找的内容"></textarea>
+        </div>
+        <div class="field">
+          <label>替换文本</label>
+          <textarea class="desc-text" rows="2" v-model="batchReplaceText" placeholder="替换为（留空 = 删除匹配内容）"></textarea>
+        </div>
+        <label class="chk"><input type="checkbox" v-model="batchRegex"> 使用正则表达式</label>
+        <div class="field">
+          <label>在何处搜索和替换</label>
+          <div class="seg">
+            <button :class="['segbtn', batchWhere==='selected' && 'on']" @click="batchWhere='selected'">仅选中标签</button>
+            <button :class="['segbtn', batchWhere==='each' && 'on']" @click="batchWhere='each'">每个标签</button>
+            <button :class="['segbtn', batchWhere==='whole' && 'on']" @click="batchWhere='whole'">整个描述</button>
+          </div>
+        </div>
+        <div class="field" v-if="batchWhere==='selected'">
+          <label>选中的标签（逗号分隔，精确匹配后才在其文本内替换）</label>
+          <textarea class="desc-text" rows="2" v-model="batchSelTags" placeholder="如: 1girl, long_hair"></textarea>
+        </div>
+        <button class="btn bigbtn primary" @click="applyReplace"
+                :disabled="!folder || !batchPaths().length">搜索与替换</button>
+      </div>
+
+      <div v-show="batchSubTab==='remove'">
+        <div class="field">
+          <label>移除方式</label>
+          <select class="select" v-model="batchRemoveMode">
+            <option value="exact">精确匹配（逗号分隔多个标签）</option>
+            <option value="contains">包含文本（不分大小写）</option>
+            <option value="regex">正则匹配</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>{{ {exact:'要移除的标签（逗号分隔）', contains:'标签包含的文本', regex:'正则表达式'}[batchRemoveMode] }}</label>
+          <input class="tag-input full" v-model.trim="batchRemoveValue" type="text"
+                 :placeholder="{exact:'如: 1girl, solo', contains:'如: blue', regex:'如 ^[0-9]'}[batchRemoveMode]">
+        </div>
+        <button class="btn bigbtn primary" @click="applyRemove"
+                :disabled="!folder || !batchPaths().length">移除标签</button>
+      </div>
+
+      <div v-show="batchSubTab==='common'">
+        <div class="field">
+          <label>原标签（范围内 {{ batchPaths().length }} 张图片共有 {{ commonTags.length }} 个）</label>
+          <div class="chips" v-if="commonTags.length">
+            <span class="chip" v-for="t in commonTags" :key="t">{{ t }}</span>
+          </div>
+          <div class="empty small" v-else>范围内没有共有标签——直接在下方填写即可当作批量添加</div>
+        </div>
+        <div class="field">
+          <label>编辑标签（整体替换原标签；逗号分隔，留空 = 删除常见标签）</label>
+          <textarea class="desc-text" rows="3" v-model="batchEdited"
+                    placeholder="各图片独有的标签保持不变"></textarea>
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" v-model="batchPutFirst"> 将编辑后的标签前置</label>
+          <button class="btn small" @click="batchEdited = commonTags.join(', ')"
+                  :disabled="!commonTags.length">填入当前常见标签</button>
+        </div>
+        <button class="btn bigbtn primary" @click="applyCommon"
+                :disabled="!folder || !batchPaths().length">应用更改至范围内图片</button>
+      </div>
+
+      <div class="dimtext" style="margin-top:8px">以上操作直接写入、不创建备份、无法撤销；「撤销上次」只对旧版批量操作（如标签统计里的 × 删除）有效。</div>
+      <div class="row">
+        <button class="btn" @click="undoBatchOp">撤销上次</button>
+      </div>
+
+      <div class="hr"></div>
+      <div class="row">
+        <button class="btn" @click="openChecker" :disabled="!folder || !counts.all">检查重复与损坏</button>
+        <span class="dimtext">查找重复/相似图片与无法读取的损坏图片（只报告，不自动删除）</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn danger" @click="cleanupTxt" :disabled="!folder || !counts.all">一键删除打标文件</button>
+        <span class="dimtext">删除当前文件夹内所有图片的同名 txt / .caption 打标文件（含空文件，不可撤销）</span>
+      </div>
+
+      </div>
+
+      <!-- 模块：翻译 -->
+      <div v-show="panelTab==='tr'">
+      <!-- 翻译 -->
+      <div class="panel-title">
+        翻译
+        <span class="dimtext" v-if="dictEntries">词典 {{ dictEntries }} 条</span>
+      </div>
+      <div class="field">
+        <label>引擎</label>
+        <select class="select" v-model="trProvider">
+          <option value="dict">离线词典（推荐）</option>
+          <option value="dict_ms">词典优先 + 微软回退</option>
+          <option value="dict_google">词典优先 + 谷歌回退</option>
+          <option value="ms">微软（Azure Key / 免费通道）</option>
+          <option value="google">谷歌（在线，常限流）</option>
+        </select>
+      </div>
+      <div class="field" v-if="trProvider.indexOf('ms') >= 0">
+        <label>微软 Azure Key（可选；免费通道失效时必需，azure.com 免费申请）</label>
+        <input class="tag-input full" v-model.trim="msKey" type="password"
+               placeholder="粘贴 Azure 翻译订阅 Key">
+      </div>
+      <div class="field">
+        <label>批量应用方式</label>
+        <select class="select" v-model="trMode">
+          <option value="append">中文追加到标签后</option>
+          <option value="replace">替换为中文（自动备份）</option>
+        </select>
+      </div>
+      <div class="row">
+        <button class="btn" @click="translateCurrent" :disabled="!selectedPath">查看当前图翻译</button>
+        <button class="btn primary" @click="translateBatch" :disabled="!batchPaths().length">批量翻译</button>
+      </div>
+
+      </div>
+
+      <!-- 模块：视觉描述 -->
+      <div v-show="panelTab==='desc'">
+      <!-- 视觉描述 / GGUF -->
+      <div class="panel-title">
+        视觉描述
+        <span class="dimtext" v-if="ggufStatus.state === 'ready'">{{ ggufStatus.model }} @ :{{ ggufStatus.port }}</span>
+        <span class="dimtext" v-else-if="ggufStatus.state === 'loading'">模型加载中 {{ ggufPct }}% · {{ ggufStatus.stage }}</span>
+      </div>
+      <div class="field">
+        <label>引擎</label>
+        <select class="select" v-model="descEngine">
+          <option value="gguf">GGUF 视觉模型（自然语言）</option>
+          <option value="hf">HF 模型（BLIP，需先在模型管理加载）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>标注文件格式（按文件夹记忆）</label>
+        <select class="select" v-model="tagFormat" @change="changeTagFormat">
+          <option value="auto">自动识别（有 .caption 就用它）</option>
+          <option value="txt">同名 TXT</option>
+          <option value="caption">.caption</option>
+        </select>
+        <div class="dimtext" style="margin-top:4px">描述与标签共用该格式写入；编辑面板的「分割方式」只影响读取与编辑显示</div>
+      </div>
+      <div class="dimtext" v-if="descEngine === 'gguf' && ggufNoVision"
+           style="color:var(--danger); margin:6px 0">
+        当前 GGUF 模型「{{ ggufStatus.model }}」不支持图片输入（缺少 mmproj），请在模型管理切换带「含视觉」标记的模型。
+      </div>
+      <div class="field">
+        <label>描述提示词（GGUF 用）</label>
+        <textarea class="tag-input full" v-model="descPrompt" rows="7"
+                  placeholder="如: Describe this image in one concise English sentence..."></textarea>
+      </div>
+      <div class="field">
+        <label>批量写入方式</label>
+        <select class="select" v-model="descPolicy">
+          <option value="fill_empty">仅写入未打标图片</option>
+          <option value="append">追加到原文末尾（空一行）</option>
+          <option value="overwrite">覆盖为描述</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="chk"><input type="checkbox" v-model="descDirectWrite"> 边打标边写入（跳过预览，批量更快；取消勾选则先预览再应用）</label>
+      </div>
+      <div class="field" v-if="descEngine === 'gguf'">
+        <label class="chk"><input type="checkbox" v-model="descThink"> 思考模式（先推理再描述，更详细但更慢）</label>
+      </div>
+      <div class="field" v-if="descEngine === 'gguf'">
+        <label class="chk"><input type="checkbox" v-model="vlLocate"> 描述前先生成 bbox（AI 定位，慢；关闭后直接描述，更快）</label>
+      </div>
+      <div class="field" v-if="descEngine === 'gguf'">
+        <label class="chk"><input type="checkbox" v-model="vlSaveBbox" :disabled="!vlLocate"> 保存识别框到 bbox.json（source=vl，保留已有框；默认仅显示）</label>
+      </div>
+      <div class="row" v-if="descEngine === 'gguf'" style="align-items:center; margin:4px 0">
+        <span class="dimtext">输出 bbox 定位提示词：{{ vlPrompt ? '已自定义' : '内置默认' }}</span>
+        <button class="btn small iconbtn" @click="openVlPromptModal"
+                :disabled="!vlLocate" title="编辑输出 bbox 的定位提示词">✎</button>
+      </div>
+      <div class="dimtext" v-if="descEngine === 'gguf' && vlLocate" style="margin: 6px 0">
+        GGUF 描述前会自动识别目标并把 bbox 显示在图片上，再用目标与大致方位引导描述（不输出单独方位标签）；描述先预览，确认后再写入标注文件。
+        <span v-if="aiBoxes.length">当前定位 {{ aiBoxes.length }} 个框。</span>
+        <br>速度提示：bbox 定位需额外生成框 JSON，通常比纯描述慢 2~4 倍；想更快可关闭 bbox 定位、减少定位提示词里的框数量，或换用量化（Q4/Q5）模型。
+      </div>
+      <div class="dimtext" v-if="descEngine === 'gguf' && !vlLocate" style="margin: 6px 0">
+        已关闭 bbox 定位：直接生成自然语言描述，速度更快，不显示识别框。
+      </div>
+      <div class="row">
+        <button class="btn" @click="describeCurrent"
+                :disabled="!selectedPath || (descEngine === 'gguf' && vlBusy)">描述当前图</button>
+        <button class="btn primary" @click="describeBatch"
+                :disabled="!batchPaths().length || (descEngine === 'gguf' && vlBusy)">批量描述</button>
+      </div>
+      <div class="desc-result" v-if="descResult !== ''">
+        <textarea class="desc-text" v-model="descResult" rows="3"></textarea>
+        <div class="row">
+          <button class="btn small" @click="applyCaptionReplace" :disabled="!selectedPath">写入 txt（整行替换）</button>
+          <button class="btn small" @click="applyCaptionAppend" :disabled="!selectedPath">追加进标签</button>
+        </div>
+      </div>
+      </div>
+
+      <!-- 模块：WD14 打标 · 批量控制（续） -->
+      <div v-show="panelTab==='wd14'">
+      <div class="field">
+        <label>批量范围</label>
+        <select class="select" v-model="scope">
+          <option value="filtered">当前筛选结果 ({{ filteredImages.length }})</option>
+          <option value="untagged">仅未打标 ({{ counts.untagged }})</option>
+          <option value="all">全部图片 ({{ counts.all }})</option>
+        </select>
+      </div>
+      <div class="row">
+        <button class="btn primary" @click="runBatch('preview')" :disabled="!model || !batchPaths().length">批量预览</button>
+        <button class="btn" @click="runBatch('apply')" :disabled="!model || !batchPaths().length">直接批量应用</button>
+      </div>
+      <div class="field">
+        <label>写入方式</label>
+        <select class="select" v-model="policy">
+          <option value="fill_empty">仅写入未打标的图片</option>
+          <option value="append">追加到原文末尾（空一行）</option>
+          <option value="overwrite">完全覆盖现有标签</option>
+        </select>
+      </div>
+
+      </div>
+
+      <!-- 模块：YOLO 检测 -->
+      <div v-show="panelTab==='yolo'">
+      <!-- 识别框 / YOLO 检测 -->
+      <div class="panel-title">
+        识别框 / YOLO 检测
+        <span class="dimtext" v-if="boxes.length">{{ boxes.length }} 框</span>
+      </div>
+      <div class="field">
+        <label class="chk"><input type="checkbox" v-model="bboxMode"> 开启画框模式</label>
+      </div>
+      <div class="field">
+        <label>当前类别</label>
+        <select class="select" v-model="currentCls">
+          <option v-for="(c, i) in classes" :key="c + i" :value="i">{{ c }}</option>
+        </select>
+      </div>
+      <div class="taginput-row">
+        <input class="tag-input" v-model="newCls" placeholder="新类别名，回车添加"
+               @keydown.enter.prevent="addClass">
+        <button class="btn" @click="addClass">添加</button>
+      </div>
+      <div class="field">
+        <label>检测置信度 <b>{{ detConf.toFixed(2) }}</b></label>
+        <input type="range" min="0.05" max="0.9" step="0.05" v-model.number="detConf">
+      </div>
+      <div class="field">
+        <label>检测模型 (.pt)</label>
+        <select class="select" v-model="detModel">
+          <option v-for="m in detModels" :key="m" :value="m">{{ m }}</option>
+        </select>
+      </div>
+      <div class="row">
+        <button class="btn primary" @click="detectOne" :disabled="!selectedPath || !detModel">检测当前图</button>
+        <button class="btn" @click="detectBatch" :disabled="!detModel || !batchPaths().length">批量检测</button>
+      </div>
+      <div class="field">
+        <label>检测写入方式</label>
+        <select class="select" v-model="detPolicy">
+          <option value="fill_empty">仅写入无框图片</option>
+          <option value="overwrite">覆盖现有框</option>
+        </select>
+      </div>
+      <div class="boxlist" v-if="boxes.length">
+        <div v-for="(b, i) in boxes" :key="i" :class="['boxitem', i===selectedBox && 'on']"
+             @click="selectedBox = i">
+          <span class="boxcolor" :style="{background: clsColor(b.cls)}"></span>
+          {{ classes[b.cls] || ('类别' + b.cls) }}
+          <em v-if="b.source === 'vl'" class="score">VL 粗框</em>
+          <em v-else-if="b.conf != null" class="score">{{ b.conf.toFixed(2) }}</em>
+          <b class="x" @click.stop="removeBox(i)">×</b>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" @click="exportYolo" :disabled="!folder">导出 YOLO 数据集</button>
+      </div>
+      <div class="field">
+        <label class="chk"><input type="checkbox" v-model="exportIncludeVl"> 导出 YOLO 数据集时包含 VL 粗框</label>
+      </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 状态栏 -->
+  <footer class="statusbar">
+    <span>{{ statusText }}</span>
+    <div class="progress" v-if="job && job.status==='running'">
+      <div class="progress-fill" :style="{width: progressPct + '%'}"></div>
+    </div>
+    <span v-if="job">{{ job.status==='running' ? `处理中 ${job.done}/${job.total}` : jobStatusText }}</span>
+    <span class="spacer"></span>
+    <button class="btn small" v-if="reviewJobId && !showReview" @click="showReview=true; loadReviewPage(reviewPage)">返回打标审阅</button>
+    <button class="btn small" v-if="jobId && !pollTimer" @click="retryJobPolling">重试查询</button>
+    <button class="btn small danger" v-if="job && job.status==='running'" @click="cancelJob">取消</button>
+  </footer>
+
+  <details class="job-errors" v-if="job && job.errors && job.errors.length">
+    <summary>任务错误（最近 {{ job.errors.length }} 条）</summary>
+    <div v-for="(error, i) in job.errors" :key="i">{{ typeof error === 'string' ? error : JSON.stringify(error) }}</div>
+  </details>
+
+  <!-- WD14 批量审阅 -->
+  <div class="modal-mask" v-if="showReview" @click.self="showReview=false">
+    <section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title">
+      <div class="modal-head">
+        <span id="review-title">Tagger 批量打标审阅 · 共 {{ reviewTotal }} 张</span>
+        <button class="btn small" @click="showReview=false" aria-label="关闭打标审阅">关闭</button>
+      </div>
+      <div class="review-toolbar">
+        <span class="dimtext">{{ reviewModel }} · {{ reviewPolicyText }}</span>
+        <span class="dimtext">勾选后才写入；点击候选标签可移除，再点可恢复。关闭窗口会保留本次选择。</span>
+        <div class="row">
+          <button class="btn small" @click="selectReviewPage(true)" :disabled="reviewLoading || reviewApplying">勾选本页</button>
+          <button class="btn small" @click="selectReviewPage(false)" :disabled="reviewLoading || reviewApplying">取消本页</button>
+          <button class="btn small" @click="reviewSelected={}" :disabled="!reviewSelectedCount || reviewApplying">清空所有选择</button>
+          <span>已选 {{ reviewSelectedCount }} 张（跨页保留）</span>
+        </div>
+        <div class="dimtext" v-if="reviewSummary" role="status">
+          {{ reviewSummary.cancelled ? '已取消' : '上次应用' }}：写入 {{ reviewSummary.written }} 张，跳过 {{ reviewSummary.skipped }} 张，冲突 {{ reviewSummary.conflicts }} 张，失败 {{ reviewSummary.errors }} 张
+        </div>
+        <div class="review-error" v-if="reviewError" role="alert">
+          {{ reviewError }}
+          <button class="btn small" @click="loadReviewPage(reviewPage)" :disabled="reviewLoading || reviewApplying">重新读取</button>
+        </div>
+      </div>
+      <div class="modal-body review-body" :aria-busy="reviewLoading">
+        <div class="empty" v-if="reviewLoading">正在读取预览…</div>
+        <template v-else>
+          <article class="review-item" v-for="p in reviewRows" :key="p.row_id" :data-row-id="p.row_id" :aria-label="'审阅 ' + p.name">
+            <div class="review-image">
+              <label class="chk review-check">
+                <input type="checkbox" v-model="reviewSelected[p.row_id]" :aria-label="'选择 ' + p.name" :disabled="!reviewSelectable(p) || reviewApplying">
+                <span :title="p.path">{{ p.name }}</span>
+              </label>
+              <img :src="thumbUrl(p)" :alt="p.name" loading="lazy">
+            </div>
+            <div class="review-content">
+              <div class="review-columns">
+                <div>
+                  <h4>现有标签</h4>
+                  <div class="review-tags-text">{{ (p.before || []).join(', ') || '（空）' }}</div>
+                </div>
+                <div>
+                  <h4>候选标签 <span class="dimtext">保留 {{ reviewKeptTags(p).length }} / {{ (p.tags || []).length }}</span></h4>
+                  <div class="review-chips">
+                    <button v-for="t in p.tags" :key="t.name" :class="['review-tag', {removed: reviewTagRemoved(p, t)}]"
+                            :aria-label="(reviewTagRemoved(p, t) ? '恢复标签 ' : '移除标签 ') + t.name"
+                            :aria-pressed="reviewTagRemoved(p, t)" :disabled="!reviewSelectable(p) || reviewApplying"
+                            :title="reviewTagRemoved(p, t) ? '点击恢复此标签' : '点击移除此标签'" @click="toggleReviewTag(p, t)">
+                      {{ t.name }} <em>{{ Number(t.score).toFixed(2) }}</em><span aria-hidden="true">{{ reviewTagRemoved(p, t) ? '↶' : '×' }}</span>
+                    </button>
+                    <span class="dimtext" v-if="!p.error && !(p.tags || []).length">无高置信度标签</span>
+                  </div>
+                </div>
+              </div>
+              <div class="review-final" v-if="!p.error"><b>写入结果：</b>{{ reviewFinalTags(p).join(', ') || '（空标签）' }}
+                <span class="dimtext" v-if="reviewPolicy==='fill_empty' && (p.before || []).length">（已有标签，将跳过）</span>
+              </div>
+              <div :class="['review-outcome', {failed: p.error || ['conflict','error'].includes(reviewOutcomes[p.row_id]?.status)}]" v-if="reviewOutcomeText(p)">
+                {{ reviewOutcomeText(p) }}
+              </div>
+            </div>
+          </article>
+          <div class="empty" v-if="!reviewRows.length && !reviewError">本次没有可审阅的结果</div>
+        </template>
+      </div>
+      <div class="modal-foot review-foot">
+        <div class="review-pagination">
+          <button class="btn small" @click="loadReviewPage(reviewPage-1)" :disabled="reviewPage<=1 || reviewLoading || reviewApplying">上一页</button>
+          <span>第 {{ reviewPage }} / {{ reviewPageCount }} 页</span>
+          <button class="btn small" @click="loadReviewPage(reviewPage+1)" :disabled="reviewPage>=reviewPageCount || reviewLoading || reviewApplying">下一页</button>
+        </div>
+        <span class="spacer"></span>
+        <span v-if="reviewApplying">正在写入 {{ jobDone }} / {{ jobTotal }}…</span>
+        <button class="btn primary" @click="applyReview" :disabled="!reviewSelectedCount || reviewLoading || reviewApplying || !!reviewError || taskRunning">
+          应用所选 {{ reviewSelectedCount }} 张
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- 其他模型批量预览结果 -->
+  <div class="modal-mask" v-if="showPreview" @click.self="showPreview=false">
+    <div class="modal">
+      <div class="modal-head">
+        批量预览（显示前 {{ previews.length }} 张的结果，全部 {{ previewTotal }} 张已推理并缓存）
+        <b class="x" @click="showPreview=false">×</b>
+      </div>
+      <div class="modal-body">
+        <div class="preview-item" v-for="p in previews" :key="p.path">
+          <div class="preview-name">{{ p.name }}</div>
+          <div class="preview-thumb-wrap" v-if="p.boxes && p.boxes.length">
+            <img class="preview-thumb" :src="thumbUrl(p)" :alt="p.name">
+            <div v-for="(b, bi) in p.boxes" :key="bi" class="preview-box"
+                 :style="previewBoxStyle(b, bi)">
+              <span :style="{background: clsColor(bi)}">{{ b.cls_name }}</span>
+            </div>
+          </div>
+          <div class="preview-tags" v-if="p.tags">{{ p.tags.map(t=>t.name).join(', ') || '（无高置信度标签）' }}</div>
+          <div class="preview-tags" v-else-if="p.before !== undefined">{{ p.before.join(', ') || '（空）' }} → {{ p.after.join(', ') || '（空）' }}</div>
+          <div class="preview-tags" v-else-if="p.caption !== undefined">
+            {{ p.caption }}
+            <span class="dimtext" v-if="p.boxes && p.boxes.length">（定位 {{ p.boxes.length }} 个框：{{ [...new Set(p.boxes.map(b=>b.cls_name))].join(', ') }}）</span>
+          </div>
+          <div class="preview-tags" v-else>{{ (p.boxes || []).length ? (p.boxes.length + ' 个框: ' + [...new Set(p.boxes.map(b=>b.cls_name))].join(', ')) : '（未检出目标）' }}</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <label>写入方式：
+          <select class="select" v-model="policy">
+            <option value="fill_empty">仅写入未打标</option>
+            <option value="append">追加到原文末尾（空一行）</option>
+            <option value="overwrite">完全覆盖</option>
+          </select>
+        </label>
+        <button class="btn primary" @click="applyFromPreview">全部应用（写入文件）</button>
+        <button class="btn" @click="showPreview=false">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 标签统计（全屏页） -->
+  <div class="stats-page" v-if="showSummary">
+    <header class="stats-head">
+      <span class="stats-title">标签统计 · {{ summary.length }} 种</span>
+      <span class="dimtext" v-if="statsTag">当前：<b class="stats-cur">{{ statsTag }}</b>（{{ statsMatches.length }} 张）</span>
+      <span class="dimtext" v-else>点击右侧标签，左侧显示包含它的图片</span>
+      <div class="spacer"></div>
+      <button class="btn small" @click="translateSummary"
+              :disabled="summaryTranslating || !summary.length"
+              title="调用已加载的 GGUF 模型翻译标签">
+        {{ summaryTranslating ? `翻译中 ${summaryTrDone}/${summaryTrTotal}` : '翻译' }}
+      </button>
+      <button class="btn small" v-if="statsTag" @click="filterByTag(statsTag)"
+              title="关闭统计页并在主列表筛选该标签">在主列表筛选</button>
+      <button class="btn small" @click="showSummary=false">返回</button>
+    </header>
+    <div class="stats-body">
+      <section class="stats-gallery">
+        <div v-for="it in statsMatches" :key="it.path" class="thumb"
+             @click="statsOpenImage(it)">
+          <img loading="lazy" :src="thumbUrl(it)" alt="">
+          <span class="tagdot" v-if="it.has_tag" title="已打标"></span>
+          <span class="tagdot bboxdot" v-if="it.has_bbox" title="已有识别框"></span>
+          <div class="thumbname">{{ it.name }}</div>
+        </div>
+        <div v-if="!statsTag" class="empty">点击右侧标签，这里会显示包含该标签的缩略图</div>
+        <div v-else-if="!statsMatches.length" class="empty">没有图片包含「{{ statsTag }}」</div>
+      </section>
+      <aside class="stats-tags">
+        <div v-for="row in summary" :key="row[0]"
+             :class="['sumrow', row[0] === statsTag && 'on']"
+             @click="selectStatsTag(row[0])">
+          <span class="sumtag">{{ row[0] }}<em v-if="summaryZh[row[0]]" class="zh">{{ summaryZh[row[0]] }}</em></span>
+          <span class="dimtext">{{ row[1] }}</span>
+          <b class="x" @click.stop="removeTagEverywhere(row[0])" title="从所有图片删除此标签">×</b>
+        </div>
+        <div v-if="!summary.length" class="empty small">（暂无标签数据）</div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 重复与损坏检查（全屏页） -->
+  <div class="checker-page" v-if="showChecker">
+    <header class="stats-head">
+      <span class="stats-title">检查重复与损坏</span>
+      <span class="dimtext" v-if="checkRunning">正在分析 {{ checkDone }} / {{ checkTotal }} 张…</span>
+      <span class="dimtext" v-else-if="checkResult">
+        共 {{ checkResult.total }} 张：{{ (checkResult.groups || []).length }} 组重复/相似，{{ (checkResult.corrupted || []).length }} 张损坏
+      </span>
+      <span class="dimtext" v-if="checkResult && checkResult.total_saved_bytes">
+        可释放约 {{ fmtBytes(checkResult.total_saved_bytes) }}
+      </span>
+      <div class="spacer"></div>
+      <select class="select" v-model.number="checkThreshold" @change="runCheck" :disabled="checkRunning"
+              title="dHash 汉明距离阈值，越小越严格">
+        <option :value="4">严格（距离 ≤ 4）</option>
+        <option :value="6">标准（距离 ≤ 6）</option>
+        <option :value="8">宽松（距离 ≤ 8）</option>
+      </select>
+      <button class="btn small" @click="runCheck" :disabled="checkRunning">重新检查</button>
+      <button class="btn small" @click="closeChecker">返回</button>
+    </header>
+    <div class="checker-tabs">
+      <button :class="['segbtn', checkTab === 'dup' && 'on']" @click="checkTab = 'dup'">
+        重复 / 相似图（{{ checkResult ? (checkResult.groups || []).length : 0 }} 组）
+      </button>
+      <button :class="['segbtn', checkTab === 'corrupt' && 'on']" @click="checkTab = 'corrupt'">
+        损坏图片（{{ checkResult ? (checkResult.corrupted || []).length : 0 }} 张）
+      </button>
+    </div>
+    <div class="checker-body">
+      <div v-if="checkRunning" class="empty">正在读取并计算图片哈希… {{ checkDone }} / {{ checkTotal }}</div>
+      <div v-else-if="checkError" class="empty" style="color:var(--danger)">
+        {{ checkError }}
+        <button class="btn small" @click="runCheck">重试</button>
+      </div>
+      <template v-else-if="checkResult">
+        <template v-if="checkTab === 'dup'">
+          <div v-if="!(checkResult.groups || []).length" class="empty">没有发现重复或相似图片</div>
+          <section v-for="(g, gi) in checkResult.groups" :key="gi" class="dup-group">
+            <div class="dup-head">
+              <b>第 {{ gi + 1 }} 组 · {{ g.items.length }} 张</b>
+              <span class="dimtext">保留一张可释放 {{ fmtBytes(g.saved_bytes) }}</span>
+              <span class="spacer"></span>
+              <button class="btn small" @click="toggleSkipGroup(gi)">
+                {{ checkKeep[gi] === null ? '恢复建议' : '跳过本组' }}
+              </button>
+            </div>
+            <div class="dup-items">
+              <div v-for="it in g.items" :key="it.path"
+                   :class="['dup-card', { keep: checkKeep[gi] === it.path,
+                     del: checkKeep[gi] !== null && checkKeep[gi] !== it.path }]">
+                <img :src="thumbUrl(it)" :alt="it.name" loading="lazy">
+                <div class="dup-meta">
+                  <div class="dup-name" :title="it.path">{{ it.name }}</div>
+                  <div class="dimtext">{{ it.width }}×{{ it.height }} · {{ fmtBytes(it.size) }} · 距离 {{ it.dist }}</div>
+                  <label class="chk dup-radio" v-if="checkKeep[gi] !== null">
+                    <input type="radio" :name="'keep' + gi" :checked="checkKeep[gi] === it.path"
+                           @change="setCheckKeep(gi, it.path)"> 保留
+                  </label>
+                  <span v-else class="dimtext">本组不删除</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </template>
+        <template v-else>
+          <div v-if="!(checkResult.corrupted || []).length" class="empty">没有发现损坏图片</div>
+          <div v-else class="corrupt-list">
+            <div v-for="c in checkResult.corrupted" :key="c.path" class="corrupt-row">
+              <label class="chk">
+                <input type="checkbox" :checked="!!checkCorruptSel[c.path]"
+                       @change="toggleCorruptSel(c.path)">
+                <span :title="c.path">{{ c.name }}</span>
+              </label>
+              <span class="dimtext">{{ fmtBytes(c.size) }}</span>
+              <span class="corrupt-err">{{ c.error }}</span>
+            </div>
+          </div>
+        </template>
+      </template>
+    </div>
+    <footer class="checker-foot">
+      <span class="dimtext" v-if="checkResult">
+        待删除：{{ checkDupDeleteCount }} 张重复图 + {{ checkCorruptSelectedCount }} 张损坏图
+        （会连同同名 .txt / .caption / .bbox.json 一起删除）
+      </span>
+      <span class="spacer"></span>
+      <button class="btn danger" @click="deleteChecked"
+              :disabled="!checkDeletePaths.length || checkDeleting || checkRunning">
+        {{ checkDeleting ? '删除中…' : `删除所选（${checkDeletePaths.length} 张）` }}
+      </button>
+    </footer>
+  </div>
+
+  <!-- 输出 bbox 定位提示词编辑 -->
+  <div class="modal-mask" v-if="showVlPrompt" @click.self="showVlPrompt=false" style="z-index:110">
+    <div class="modal" style="width:min(820px,94vw)">
+      <div class="modal-head">
+        输出 bbox 定位提示词
+        <b class="x" @click="showVlPrompt=false">×</b>
+      </div>
+      <div class="modal-body">
+        <div class="dimtext" style="margin-bottom:8px">
+          GGUF 描述前会先用这段提示词识别图中的人物部位、服饰配件、物品与背景并输出 JSON 边界框，框会显示在图片上并引导自然语言描述。留空或与内置一致时使用内置提示词。
+        </div>
+        <textarea class="tag-input full" v-model="vlPromptEdit" rows="18" spellcheck="false"></textarea>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" @click="resetVlPrompt">还原默认</button>
+        <span class="spacer"></span>
+        <button class="btn" @click="showVlPrompt=false">取消</button>
+        <button class="btn primary" @click="saveVlPrompt">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模型管理 -->
+  <div class="modal-mask" v-if="showModels" @click.self="showModels=false">
+    <div class="modal">
+      <div class="modal-head">
+        模型管理
+        <b class="x" @click="showModels=false">×</b>
+      </div>
+      <div class="modal-body">
+        <div class="mm-section">
+          <div class="mm-title">GGUF 视觉/翻译模型（llama-server）</div>
+          <div class="dimtext" style="margin-bottom:6px">
+            引擎：{{ ggufStatus.exe ? '已就绪' : '未下载（llama.cpp Vulkan 版解压到 bin/llama/，见 README）' }}
+            <span v-if="ggufStatus.state === 'ready'">｜运行中：{{ ggufStatus.model }}</span>
+            <span v-else-if="ggufStatus.state === 'error'" style="color:var(--danger)">｜{{ ggufStatus.error }}</span>
+          </div>
+          <div class="row" style="margin:8px 0">
+            <span class="dimtext">上下文长度</span>
+            <input class="tag-input" type="number" min="512" max="131072" step="512"
+                   v-model.number="ggufCtx" style="flex:0 0 120px; text-align:right">
+            <span class="dimtext">tokens（默认 8192）</span>
+            <button class="btn small" @click="resetGgufCtx"
+                    :disabled="Number(ggufCtx) === 8192">还原</button>
+            <span class="dimtext">修改后需停止并重新加载模型生效</span>
+          </div>
+          <div class="row" style="margin:8px 0; align-items:center">
+            <span class="dimtext">GPU 卸载层数</span>
+            <input class="tag-input" type="number" min="0" max="999"
+                   v-model.number="ggufNgl" style="flex:0 0 90px; text-align:right">
+            <span class="dimtext">-ngl（99=全部卸载到 GPU；显存足够时保持 99 最快，0=纯 CPU）</span>
+          </div>
+          <div class="row" style="margin:8px 0; align-items:center">
+            <span class="dimtext">CPU 线程数</span>
+            <input class="tag-input" type="number" min="0" max="64"
+                   v-model.number="ggufThreads" style="flex:0 0 90px; text-align:right">
+            <span class="dimtext">-t（0=自动；只有部分层放 CPU 时才明显影响速度）</span>
+          </div>
+          <!-- 加载进度：引擎不输出总量百分比，进度按日志阶段 + 耗时估算 -->
+          <div class="loadprog" v-if="ggufStatus.state === 'loading'">
+            <div class="loadprog-head">
+              <span>正在加载 {{ ggufStatus.model }} · {{ ggufStatus.stage }}</span>
+              <b>{{ ggufPct }}%</b>
+            </div>
+            <div class="progress"><div class="progress-fill" :style="{ width: ggufStatus.progress + '%' }"></div></div>
+            <div class="dimtext">{{ ggufLoadHint }}</div>
+          </div>
+          <div v-for="p in ggufStatus.extra_paths || []" :key="p" class="boxitem">
+            <span style="word-break:break-all">{{ p }}</span>
+            <button class="btn small" style="margin-left:auto" @click="removeGgufPath(p)">移除</button>
+          </div>
+          <div class="row" style="margin:8px 0">
+            <input class="tag-input" style="flex:1" type="text" v-model.trim="ggufExtraPath"
+                   placeholder="选择或输入含 .gguf 的文件夹 / 单个 .gguf 文件路径（可在其他磁盘）"
+                   @keydown.enter.prevent="addGgufPath">
+            <button class="btn small" @click="pickGgufPath" :disabled="ggufPicking">
+              {{ ggufPicking ? '选择中…' : '选择文件夹…' }}
+            </button>
+          </div>
+          <div class="row" style="margin:8px 0; align-items:center" v-if="ggufStatus.models && ggufStatus.models.length">
+            <select class="select" style="flex:1; min-width:0" v-model="ggufSelected">
+              <option v-for="m in ggufStatus.models" :key="m.name" :value="m.name">
+                {{ m.name }}{{ m.mmproj ? '（含视觉）' : '' }}{{ m.external ? '（外部）' : '' }}
+              </option>
+            </select>
+            <button class="btn primary" style="flex:0 0 auto"
+                    @click="ggufStart(ggufSelected)"
+                    :disabled="!ggufSelected || ggufStarting || ggufStatus.state === 'loading' || ggufStatus.state === 'ready'">
+              {{ ggufStatus.state === 'ready' && ggufStatus.model === ggufSelected ? '已加载'
+                 : ggufStatus.state === 'loading' && ggufStatus.model === ggufSelected ? '加载中...' : '加载模型' }}
+            </button>
+          </div>
+          <div class="dimtext" v-if="ggufSelectedModel" style="word-break:break-all; margin:0 0 8px">
+            模型路径：{{ ggufSelectedModel.model }}
+            <em class="score" v-if="ggufSelectedModel.mmproj">含视觉</em>
+            <em class="score" v-if="ggufSelectedModel.external">外部</em>
+          </div>
+          <div class="dimtext" v-if="ggufStatus.state === 'ready' && ggufSelected && ggufSelected !== ggufStatus.model"
+               style="margin:0 0 8px">
+            当前运行的是 {{ ggufStatus.model }}，切换模型前请先点下方「停止 llama-server」。
+          </div>
+          <div v-if="!ggufStatus.models || !ggufStatus.models.length" class="empty small">models/gguf/ 及额外路径下没有 GGUF 模型</div>
+          <button class="btn small danger" v-if="ggufStatus.state === 'loading' || ggufStatus.state === 'ready'"
+                  @click="ggufStop" :disabled="ggufStopping">
+            {{ ggufStatus.state === 'loading' ? (ggufStopping ? '正在取消…' : '取消加载')
+                                             : (ggufStopping ? '正在停止…' : '停止 llama-server') }}
+          </button>
+          <pre class="mm-log" ref="ggufLog" v-if="ggufStatus.log_tail && ggufStatus.log_tail.length">{{ ggufStatus.log_tail.join('\n') }}</pre>
+        </div>
+        <div class="mm-section">
+          <div class="mm-title">HF Caption 模型（BLIP / Florence-2）</div>
+          <div class="boxitem" v-for="m in capStatus.models" :key="m">
+            {{ m }}
+            <em class="score" v-if="capStatus.loaded && capStatus.model===m">已加载({{ capStatus.device }})</em>
+            <em class="score" v-else-if="capStatus.loading">加载中…</em>
+            <button class="btn small" style="margin-left:auto" @click="capLoad(m)"
+                    :disabled="capStatus.loading">加载</button>
+          </div>
+          <div v-if="!capStatus.models.length" class="empty small">models/hf/ 下没有 caption 模型</div>
+          <div class="dimtext" v-if="capStatus.error" style="color:var(--danger)">{{ capStatus.error }}</div>
+        </div>
+        <div class="mm-section">
+          <div class="mm-title">其他引擎</div>
+          <div class="dimtext">
+            Tagger 打标：{{ models.length ? models.join('、') : '未下载' }}<br>
+            YOLO 检测：{{ detModels.length ? detModels.join('、') : '未下载' }}<br>
+            翻译词典：{{ dictEntries }} 条
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 应用内确认对话框（替代原生 confirm，避免被浏览器拦截） -->
+  <div class="modal-mask" v-if="confirmBox" style="z-index:120">
+    <div class="modal" style="width:min(480px,90vw)">
+      <div class="modal-head">请确认操作</div>
+      <div class="modal-body" style="white-space:pre-wrap;line-height:1.7">{{ confirmBox.msg }}</div>
+      <div class="modal-foot">
+        <button class="btn" @click="confirmNo">取消</button>
+        <button class="btn primary" @click="confirmYes">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toasts">
+    <div v-for="t in toasts" :key="t.id" :class="['toast', t.type]">{{ t.msg }}</div>
+  </div>
+</div>
+
+<script src="/static/vendor/vue.global.prod.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

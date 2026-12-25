@@ -1,0 +1,12 @@
+# install.bat 通过 scripts/install_torch.py 提供已校验的 torch / torchvision wheel。
+-c constraints-cu130.txt
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pillow>=10.0
+numpy>=1.26
+onnxruntime-gpu
+ultralytics>=8.3
+transformers>=4.44
+accelerate>=0.34
+huggingface_hub>=0.24
+requests>=2.31

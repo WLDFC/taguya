@@ -1,0 +1,22 @@
+# Python 虚拟环境与缓存
+venv/
+__pycache__/
+*.pyc
+
+# 本地模型权重（体积大，可用 scripts/download_model.py 重新下载）
+models/
+
+# 运行时用户数据（配置、缓存、备份、加载历史等）
+data/
+
+# 本地 llama.cpp 运行时（体积大，随完整发行包分发，不入 git）
+bin/
+
+# 发版产物
+dist/
+
+# 本地工具与截图
+.screenshots/
+.mimosa/
+.zcode/
+*.log
