@@ -122,9 +122,7 @@ venv\Scripts\python.exe scripts\download_model.py
 
 **界面布局**：顶栏是文件夹路径、筛选条件和页签；左边是缩略图列表；中间是大图；右边是当前页签的操作面板。批量操作的处理范围，统一在「编辑」页签「批量标签编辑」标题右侧的下拉框里选择。
 
-## 功能详解
-
-### Tagger 打标
+## Tagger 打标
 
 | 设置 | 作用 |
 |---|---|
@@ -143,7 +141,7 @@ venv\Scripts\python.exe scripts\download_model.py
 
 > ⚠️ 批量打标写入**没有备份、无法撤销**。第一次使用建议先拿一个小文件夹试，或者使用「批量预览」。
 
-### 编辑：改标签与批量修改
+## 编辑：改标签与批量修改
 
 - **标签编辑**：标签以方块形式显示，点 × 删除，在输入框里回车添加，修改后自动保存（也可按 `Ctrl+S`）。点「复制」复制全部标签。
 - **分割方式**（按文件夹记忆）：`逗号分割` 把文件按标签拆开逐个编辑；`整段不分割` 把整个文件当成一段话，适合 LLM 写出来的描述。
@@ -168,7 +166,7 @@ venv\Scripts\python.exe scripts\download_model.py
 
 ![标签统计](image/screenshot-tag-stats.webp)
 
-### 翻译成中文
+## 翻译成中文
 
 「翻译」页签有两种用法：
 
@@ -195,11 +193,11 @@ venv\Scripts\python.exe scripts\download_model.py
 
 自己有别的词典也能用：CSV 文件里有 `tag` 和 `zh` 两列即可，文件名不限。词典里查不到的标签（生僻标签、角色名），可以用「GGUF 翻译」或在线回退。
 
-### LLM 视觉描述（可选）
+## LLM 视觉描述（可选）
 
 用本地视觉大模型给每张图写一句描述，或者翻译词典里没有的标签。不联网，模型跑在你自己的电脑上。
 
-**需要准备：**
+### 需要准备
 
 1. **推理引擎**：`taguya-full` 包已自带（`bin\llama\` 文件夹）。如果用的是 git 源码或 update 包，请到 [llama.cpp Releases](https://github.com/ggml-org/llama.cpp/releases) 点最新版本里的 Nightly build，下载 `llama-bXXXX-bin-win-vulkan-x64.zip`，把压缩包里的**全部文件**解压到 `bin\llama\`（不是只要一个 exe）。
 2. **视觉模型（GGUF 格式）**：需要一个主模型文件，以及和它配套的 `mmproj` 文件（视觉模块）。两个文件一起放进 `models\gguf\<模型名>\`，文件名示意：
@@ -214,7 +212,7 @@ venv\Scripts\python.exe scripts\download_model.py
 
 模型哪里找：在 Hugging Face 搜索「模型名 + GGUF」，优先选 llama.cpp 官方账号 [ggml-org](https://huggingface.co/ggml-org) 发布的版本（自带 mmproj）；国内可把地址里的 `huggingface.com` 换成 `hf-mirror.com`。llama.cpp 支持的视觉模型都能用，例如 Qwen3-VL、Qwen2.5-VL、LFM3-VL（本工具在 Qwen3-VL-8B 和 LFM3-VL-2B 上测试过）。**一定要选带 mmproj 的版本**，纯文本模型不能看图。
 
-**使用：**
+### 使用
 
 1. 顶部点「模型管理」，在 GGUF 下拉框里选模型，点「加载模型」。加载过程有进度显示，就绪后会有提示。
 2. 切到「LLM」页签，按需修改「描述提示词」，选好「批量写入方式」（含义与打标相同：仅写入未打标图片 / 追加到原文末尾 / 覆盖为描述）。
@@ -229,7 +227,7 @@ venv\Scripts\python.exe scripts\download_model.py
 | 保存识别框到 bbox.json（默认关） | 把上一步画的框存成识别框。这些框只是粗略定位，精度有限 |
 | 边打标边写入（默认开） | 批量描述时生成一张写一张，跳过预览。关掉则先预览、确认后再应用 |
 
-**速度与显存：**
+### 速度与显存
 
 - 速度参考（RTX 4060 Ti 实测）：2B 模型纯描述约 2 秒一张；开启「描述前先生成 bbox」后，复杂图片可能要 10 秒以上。
 - 显存不够或加载失败：在「模型管理」把「GPU 卸载层数」调小（`99` = 全部放显卡，`0` = 全部用 CPU）。
@@ -238,22 +236,26 @@ venv\Scripts\python.exe scripts\download_model.py
 - 「模型管理」里还能调整上下文长度（默认 8192）和 CPU 线程数，修改后需要停止并重新加载模型才生效。
 - 换模型：先点「停止 llama-server」，再加载另一个。
 
-**GGUF 翻译**：加载任意 GGUF 模型（纯文本模型也可以）后，「编辑」页签的「GGUF 翻译」按钮和「标签统计」页的「翻译」按钮就可以用了，专门对付词典里没有的标签。
+### GGUF 翻译
 
-**HF 模型（BLIP / Florence-2）**：也可以不用 GGUF。把 Hugging Face 格式的 BLIP 或 Florence-2 模型放进 `models\hf\<名称>\`（需含 `config.json` 和权重文件），在「模型管理」里加载，再到「LLM」页签把「引擎」切到 HF。
+加载任意 GGUF 模型（纯文本模型也可以）后，「编辑」页签的「GGUF 翻译」按钮和「标签统计」页的「翻译」按钮就可以用了，专门对付词典里没有的标签。
 
-### 画框与 YOLO 检测（可选）
+### HF 模型（BLIP / Florence-2）
+
+也可以不用 GGUF。把 Hugging Face 格式的 BLIP 或 Florence-2 模型放进 `models\hf\<名称>\`（需含 `config.json` 和权重文件），在「模型管理」里加载，再到「LLM」页签把「引擎」切到 HF。
+
+## 画框与 YOLO 检测（可选）
 
 给图里的目标画检测框，导出后可以用来训练你自己的目标检测模型。
 
-**手动画框**
+### 手动画框
 
 1. 切到「YOLO 框」页签，勾选「开启画框模式」。
 2. 在「当前类别」下方输入类别名回车添加（如 `head`、`body`），然后在图片上拖拽画框。
 3. 点框选中后可以拖动、拉角点缩放；右键换类别；`Del` 删除；方向键微调；滚轮缩放；中键平移。
 4. 框自动保存到 `图片名.bbox.json`，不影响标签文件。
 
-**YOLO 自动检测**
+### YOLO 自动检测
 
 1. 下载检测模型（`.pt` 文件）放进 `models\yolo\`，例如：
 
@@ -266,7 +268,7 @@ venv\Scripts\python.exe scripts\download_model.py
 
 > 注意：官方的 `yolov8m.pt` 只认识人、车、猫狗等 80 类真实世界物体，对动漫角色和身体部位效果很差。要检测二次元内容，需要自己训练或使用别人训练好的动漫检测模型（同样放进 `models\yolo\`）。所以更常见的用法是：**手动标注一批 → 导出 → 训练自己的检测模型**。
 
-**导出 YOLO 数据集**
+### 导出 YOLO 数据集
 
 点「导出 YOLO 数据集」，会在图片文件夹里生成：
 
@@ -286,7 +288,7 @@ yolo detect train data=<数据集文件夹>\yolo_export\dataset.yaml model=yolov
 
 LLM 画的粗框默认不导出（避免影响训练精度），需要时勾选「导出 YOLO 数据集时包含 VL 粗框」。
 
-### 查重与清理
+## 查重与清理
 
 - **「检查重复与损坏」**（「编辑」页签底部）：找出重复、高度相似的图片和已经损坏打不开的图片。相似程度分严格 / 标准 / 宽松三档。每一组重复图里选一张「保留」，或者点「跳过本组」不动它，最后点「删除所选」。
 - **「一键删除打标文件」**：删除当前文件夹里所有图片的同名 `.txt` 和 `.caption`（包括空文件），适合打标结果不满意、想推倒重来时用。
