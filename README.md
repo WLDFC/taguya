@@ -3,10 +3,10 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6?logo=windows11&logoColor=white)
 ![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
 ![Local](https://img.shields.io/badge/data%20stays%20on%20your%20PC-2EA44F)
+![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 > 给 Stable Diffusion / LoRA 训练集批量**打标、翻译、写描述、画检测框**的 Windows 本地小工具。
 > 双击启动，在浏览器里操作。图片、模型和生成的标签全部留在你自己的电脑上，不上传、不注册。
-> 名字取自日语「タグ屋」（taguya），意思是「标签铺子」。
 
 ![主界面](image/screenshot-main.webp)
 
@@ -385,6 +385,7 @@ data/     配置、缓存、备份（不入库）
 bin/      llama.cpp 运行时（不入 git，随 full 包分发）
 tools/release/  发版工具（仅开发者用，需要 Node.js 18+）
 架构决策/  ADR 记录
+LICENSE   开源许可证（AGPL-3.0）
 .gitattributes  禁止 git 转换 bat 的换行符（bat 必须保持 GBK + CRLF，见 ADR-008）
 ```
 
@@ -424,4 +425,16 @@ scripts\bootstrap_python.bat --check-download
 - [Danbooru](https://danbooru.donmai.us/) 标签体系及 [danbooru-tags-data-zh](https://huggingface.co/datasets/ame-la/danbooru-tags-data-zh) 中文词典
 - [FastAPI](https://fastapi.tiangolo.com/)、[Vue 3](https://vuejs.org/)
 
-<!-- TODO（许可证）：确定开源许可证后，在仓库根目录添加 LICENSE 文件，并在此处补充「许可证」一节。 -->
+## 许可证
+
+本项目采用 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）开源，版权所有 © 2026 WLDFC。
+
+通俗地说：
+
+- **可以免费用、随便改**。个人使用没有任何限制，也不用署名。
+- **把 Taguya（或基于它修改的版本）再发给别人时**，必须同样以 AGPL-3.0 开源，并保留原作者署名。
+- **把它打包进你自己的软件再发布**，整个软件都得跟着开源；想闭源商用，不能直接使用本项目的代码。
+
+选用 AGPL-3.0 是因为 YOLO 功能依赖的 [ultralytics](https://github.com/ultralytics/ultralytics) 及其模型本身就是 AGPL-3.0，保持一致才不会冲突。
+
+第三方组件和模型（WD14、llama.cpp、Vue、FastAPI、YOLO 权重等）遵循它们各自的许可证，不在本项目许可证的覆盖范围内。

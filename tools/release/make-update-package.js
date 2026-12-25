@@ -11,7 +11,7 @@
 //
 // 范围约定：
 //   目录：server web scripts
-//   根文件：VERSION requirements.txt constraints-cu130.txt install.bat 启动.bat README.md
+//   根文件：VERSION requirements.txt constraints-cu130.txt install.bat 启动.bat README.md LICENSE
 //   绝不入包：data/（用户数据）、models/（体积大，新用户用 scripts/download_model.py 下载）、
 //             venv/、tools/、架构决策/、dist/
 //   两个包都会剔除（SKIP_NAMES / SKIP_EXTS）：__pycache__、*.pyc、*.pyo（Python 缓存，
@@ -40,7 +40,7 @@ const TAR = 'C:\\Windows\\System32\\tar.exe';
 const PACKAGE_DIRS = ['server', 'web', 'scripts'];
 const PACKAGE_ROOT_FILES = [
   'VERSION', 'requirements.txt', 'constraints-cu130.txt',
-  'install.bat', '启动.bat', 'README.md',
+  'install.bat', '启动.bat', 'README.md', 'LICENSE',
 ];
 // 完整安装包（--full）在更新包范围之外追加的大体积目录。
 // models/ 约 3GB，超过 GitHub Release 单附件 2GB 限制，且可用 scripts/download_model.py 下载，
