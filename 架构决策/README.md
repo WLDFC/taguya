@@ -30,5 +30,10 @@
 | [ADR-024](ADR-024-标注格式按文件夹可选txt与captions-json.md) | 按文件夹选择标注格式：同名 TXT / captions.json（整文件夹单文件） | 已采纳 |
 | [ADR-025](ADR-025-LLM定位引导打标与bbox流程.md) | GGUF 粗框定位引导描述：可编辑提示词、开关、边打标边写入、截断容错 | 已采纳 |
 | [ADR-026](ADR-026-GGUF外部模型路径与启动参数.md) | GGUF 额外模型路径、系统选文件夹、下拉加载、GPU 层数/线程参数 | 已采纳 |
+| [ADR-027](ADR-027-开源发布与项目定名Taguya.md) | 开源发布、项目定名 Taguya 与仓库约定（.gitattributes、截图、进 / 不进 git 的内容） | 已采纳 |
+| [ADR-028](ADR-028-许可证采用AGPLv3.md) | 许可证采用 AGPL-3.0（与 ultralytics 保持一致） | 已采纳 |
+| [ADR-029](ADR-029-自动检测并按需安装Python.md) | install.bat 自动检测并按需安装 Python；模型下载不放进安装器 | 已采纳 |
+| [ADR-030](ADR-030-发行包范围与zip文件名编码.md) | 发行包范围、排除项与 zip 文件名编码 | 已采纳 |
+| [ADR-031](ADR-031-README只用基础Markdown写法.md) | README 只用基础 Markdown 写法；开发者内容拆到 开发说明.md | 已采纳 |
 
 编写约定：新决策追加编号；修改决策时新建 ADR 并在旧文件头部标注"已废弃（被 ADR-XXX 取代）"。
